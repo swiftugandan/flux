@@ -1,0 +1,6 @@
+{
+  "name": "Flux",
+  "description": "An effortless, Apple-inspired AI companion powered invisibly by a pure Kotlin durable libfx agent engine with on-device Android capabilities.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

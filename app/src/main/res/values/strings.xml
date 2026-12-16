@@ -1,0 +1,55 @@
+<resources>
+    <string name="app_name">Flux</string>
+
+    <!-- Navigation -->
+    <string name="nav_ask">Ask</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Ask Canvas -->
+    <string name="ask_greeting">What can I handle for you?</string>
+    <string name="ask_subgreeting">Ask anything, share a photo, or hand over a multi-step task.</string>
+    <string name="ask_placeholder">Ask Flux anything…</string>
+    <string name="ask_steer_placeholder">Guide Flux mid-thought…</string>
+    <string name="ask_attach_photo">Attach photo</string>
+    <string name="ask_attach_document">Attach document</string>
+    <string name="ask_send">Send</string>
+    <string name="ask_stop">Stop</string>
+    <string name="ask_new_conversation">New conversation</string>
+    <string name="ask_conversations">Conversations</string>
+    <string name="ask_continue_where_left_off">Continue where we left off</string>
+    <string name="ask_continue_subtitle">Your last request paused safely mid-step.</string>
+    <string name="ask_resume">Continue</string>
+    <string name="ask_dismiss">Dismiss</string>
+    <string name="ask_try_again">Try Again</string>
+
+    <!-- Gentle Approval Sheet -->
+    <string name="approval_allow">Allow</string>
+    <string name="approval_not_now">Not Now</string>
+    <string name="approval_always_allow_session">Always allow this in this conversation</string>
+
+    <!-- Library -->
+    <string name="library_title">Library</string>
+    <string name="library_subtitle">Everything Flux created or remembered for you.</string>
+    <string name="library_tab_notes">Notes</string>
+    <string name="library_tab_files">Files</string>
+    <string name="library_tab_memory">Memory</string>
+    <string name="library_search_hint">Search your Library…</string>
+    <string name="library_empty_notes">No notes yet. Ask Flux to take notes or summarize anything.</string>
+    <string name="library_empty_files">No saved files yet. Import a document or ask Flux to draft one.</string>
+    <string name="library_empty_memory">Flux hasn\'t saved any personal facts yet. Tell Flux something to remember.</string>
+    <string name="library_new_note">New Note</string>
+    <string name="library_import_file">Import Document</string>
+    <string name="library_add_memory">Add Memory</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_modes_section">Assistants</string>
+    <string name="settings_capabilities_section">Abilities</string>
+    <string name="settings_backup_section">Backup &amp; Portability</string>
+    <string name="settings_export_backup">Export Backup</string>
+    <string name="settings_import_backup">Restore Backup</string>
+    <string name="settings_advanced_section">Advanced</string>
+    <string name="settings_custom_engine">Custom AI Engine</string>
+    <string name="settings_activity_details">Show subtle activity details</string>
+</resources>
