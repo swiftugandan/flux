@@ -3,6 +3,8 @@ package com.example.ui.components
 import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
 import android.view.MotionEvent
+import android.view.ViewGroup
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -391,6 +393,10 @@ internal fun SandboxedVisualWebView(
                     return super.onTouchEvent(event)
                 }
             }.apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
                 setBackgroundColor(AndroidColor.parseColor("#131620"))
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = false
@@ -403,7 +409,10 @@ internal fun SandboxedVisualWebView(
                 settings.setSupportMultipleWindows(false)
                 settings.builtInZoomControls = false
                 settings.displayZoomControls = false
+                settings.useWideViewPort = false
+                settings.loadWithOverviewMode = false
 
+                webChromeClient = WebChromeClient()
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(
                         view: WebView?,
@@ -413,7 +422,11 @@ internal fun SandboxedVisualWebView(
                     override fun shouldInterceptRequest(
                         view: WebView?,
                         request: WebResourceRequest?
-                    ): WebResourceResponse {
+                    ): WebResourceResponse? {
+                        val scheme = request?.url?.scheme?.lowercase()
+                        if (scheme == "data" || scheme == "about") {
+                            return null
+                        }
                         return WebResourceResponse(
                             "text/plain",
                             "utf-8",
@@ -425,28 +438,32 @@ internal fun SandboxedVisualWebView(
                     }
                 }
                 tag = html.hashCode()
-                loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+                loadHtmlSafely(html)
             }
         },
         update = { webView ->
             if (webView.tag != html.hashCode()) {
                 webView.tag = html.hashCode()
-                webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+                webView.loadHtmlSafely(html)
             }
+        },
+        onRelease = { webView ->
+            webView.stopLoading()
+            webView.loadUrl("about:blank")
+            webView.destroy()
         }
     )
 }
 
 internal fun wrapInDarkGlassSandboxHtml(bodyContent: String): String {
-    val sanitizedBody = bodyContent
-        .replace(Regex("<(meta|iframe|object|embed|base)\\b[^>]*>", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("</(iframe|object|embed)>", RegexOption.IGNORE_CASE), "")
+    val (extraHeadStyles, sanitizedBody) = normalizeHtmlBodyFragment(bodyContent)
     return """
         <!DOCTYPE html>
         <html lang="en">
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+          <link rel="icon" href="data:," />
           <meta http-equiv="Content-Security-Policy"
                 content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:;" />
           <style>
@@ -454,6 +471,7 @@ internal fun wrapInDarkGlassSandboxHtml(bodyContent: String): String {
             html, body {
               margin: 0;
               padding: 12px;
+              min-height: 100%;
               background: #131620;
               color: #F6F7FB;
               font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -475,6 +493,7 @@ internal fun wrapInDarkGlassSandboxHtml(bodyContent: String): String {
             }
             svg { max-width: 100%; height: auto; display: block; }
           </style>
+          $extraHeadStyles
         </head>
         <body>
         $sanitizedBody

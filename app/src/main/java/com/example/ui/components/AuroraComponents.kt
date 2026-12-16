@@ -196,6 +196,7 @@ fun RichCardView(
     onOpenFile: (String) -> Unit,
     onOpenMemory: () -> Unit,
     onSaveInteractiveHtml: (String, String) -> Unit,
+    onOpenLivingCard: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     when (card) {
@@ -270,6 +271,22 @@ fun RichCardView(
         is FxRichCard.InteractiveVisualCard -> InteractiveVisualRichCard(
             card = card,
             onSaveToLibrary = onSaveInteractiveHtml,
+            modifier = modifier
+        )
+        is FxRichCard.LivingCardRef -> ActionRichCardShell(
+            icon = Icons.Rounded.AutoAwesome,
+            accent = LuminousPeriwinkle,
+            eyebrow = buildString {
+                append(if (card.isUpdate) "Living Card updated" else "Living Card on Desk")
+                if (card.metricValue.isNotBlank()) {
+                    append(" · ")
+                    append(card.metricValue)
+                }
+                if (onOpenLivingCard != null) append(" · Tap to open")
+            },
+            title = card.title,
+            subtitle = card.subtitle.ifBlank { card.metricLabel.ifBlank { null } },
+            onClick = onOpenLivingCard?.let { open -> { open(card.cardId) } },
             modifier = modifier
         )
     }

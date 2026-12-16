@@ -175,8 +175,11 @@ class SettingsViewModel(private val container: FluxContainer) : ViewModel() {
         viewModelScope.launch {
             backupManager.importFromUri(uri)
                 .onSuccess { summary ->
+                    val cardsPart = if (summary.livingCardsImported > 0) {
+                        "${summary.livingCardsImported} card(s), "
+                    } else ""
                     _statusMessage.value =
-                        "Restored ${summary.conversationsImported} chat(s), ${summary.notesImported} note(s), and ${summary.memoriesImported} memory item(s)."
+                        "Restored $cardsPart${summary.conversationsImported} chat(s), ${summary.notesImported} note(s), and ${summary.memoriesImported} memory item(s)."
                 }
                 .onFailure { _statusMessage.value = it.localizedMessage ?: "Couldn't restore backup." }
         }

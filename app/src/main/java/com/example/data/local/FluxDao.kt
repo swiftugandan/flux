@@ -139,4 +139,33 @@ interface FluxDao {
 
     @Query("DELETE FROM memory_facts WHERE LOWER(factKey) = LOWER(:key)")
     suspend fun deleteMemoryByKey(key: String)
+
+    // Living Cards (Personal software on the Desk)
+    @Query("SELECT * FROM living_cards ORDER BY pinned DESC, updatedAt DESC")
+    fun observeLivingCards(): Flow<List<LivingCardEntity>>
+
+    @Query("SELECT * FROM living_cards WHERE id = :id LIMIT 1")
+    fun observeLivingCard(id: String): Flow<LivingCardEntity?>
+
+    @Query("SELECT * FROM living_cards WHERE id = :id LIMIT 1")
+    suspend fun getLivingCard(id: String): LivingCardEntity?
+
+    @Query("SELECT * FROM living_cards ORDER BY pinned DESC, updatedAt DESC")
+    suspend fun getAllLivingCardsOnce(): List<LivingCardEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLivingCard(card: LivingCardEntity)
+
+    @Query("UPDATE living_cards SET stateJson = :stateJson, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateLivingCardState(id: String, stateJson: String, updatedAt: Long)
+
+    @Query("UPDATE living_cards SET metricLabel = :metricLabel, metricValue = :metricValue, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateLivingCardMetric(id: String, metricLabel: String, metricValue: String, updatedAt: Long)
+
+    @Query("UPDATE living_cards SET pinned = :pinned, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateLivingCardPinned(id: String, pinned: Boolean, updatedAt: Long)
+
+    @Query("DELETE FROM living_cards WHERE id = :id")
+    suspend fun deleteLivingCard(id: String)
 }
+

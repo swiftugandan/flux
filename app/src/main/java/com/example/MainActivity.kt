@@ -7,22 +7,25 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Bookmarks
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.outlined.SpaceDashboard
 import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -30,6 +33,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,19 +41,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.configureAppCheck
 import com.example.di.FluxContainer
-import com.example.ui.screens.AskScreen
+import com.example.ui.screens.DeskScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.FluxTheme
-import com.example.ui.viewmodel.AskViewModel
+import com.example.ui.viewmodel.DeskViewModel
 import com.example.ui.viewmodel.LibraryViewModel
 import com.example.ui.viewmodel.SettingsViewModel
 
@@ -58,9 +65,8 @@ private enum class FluxDestination(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    ASK("Ask", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
-    LIBRARY("Library", Icons.Rounded.Bookmarks, Icons.Outlined.Bookmarks),
-    SETTINGS("Settings", Icons.Rounded.Settings, Icons.Outlined.Settings)
+    DESK("Desk", Icons.Rounded.SpaceDashboard, Icons.Outlined.SpaceDashboard),
+    LIBRARY("Library", Icons.Rounded.Bookmarks, Icons.Outlined.Bookmarks)
 }
 
 class MainActivity : ComponentActivity() {
@@ -86,23 +92,72 @@ private fun FluxAppRoot() {
     val context = LocalContext.current
     val container = remember(context) { FluxContainer.get(context) }
 
-    val askViewModel: AskViewModel = viewModel(factory = AskViewModel.factory(container))
+    val deskViewModel: DeskViewModel = viewModel(factory = DeskViewModel.factory(container))
+    val deskUiState by deskViewModel.uiState.collectAsStateWithLifecycle()
     val libraryViewModel: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(container))
     val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(container))
 
-    var currentDestination by rememberSaveable { mutableStateOf(FluxDestination.ASK) }
+    var currentDestination by rememberSaveable { mutableStateOf(FluxDestination.DESK) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    val isCardFocused = currentDestination == FluxDestination.DESK && deskUiState.focusedCard != null
 
-    BackHandler(enabled = currentDestination != FluxDestination.ASK) {
-        currentDestination = FluxDestination.ASK
+    BackHandler(enabled = showSettings) {
+        showSettings = false
+    }
+
+    BackHandler(enabled = !showSettings && currentDestination != FluxDestination.DESK) {
+        currentDestination = FluxDestination.DESK
+    }
+
+    val openNote: (String) -> Unit = { noteId ->
+        showSettings = false
+        libraryViewModel.openNoteById(noteId)
+        currentDestination = FluxDestination.LIBRARY
+    }
+    val openFile: (String) -> Unit = { fileName ->
+        showSettings = false
+        libraryViewModel.openFileFromDeepLink(fileName)
+        currentDestination = FluxDestination.LIBRARY
+    }
+    val openMemory: () -> Unit = {
+        showSettings = false
+        libraryViewModel.openMemoryTab()
+        currentDestination = FluxDestination.LIBRARY
+    }
+    val openSettings: () -> Unit = {
+        showSettings = true
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
 
-        if (useRail) {
+        if (showSettings) {
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.safeDrawing
+                contentWindowInsets = WindowInsets.systemBars
+            ) { innerPadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
+                ) {
+                    SecondaryOverlayTopBar(
+                        title = "Settings",
+                        onBack = { showSettings = false }
+                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        SettingsScreen(
+                            viewModel = settingsViewModel,
+                            showTopTitle = false
+                        )
+                    }
+                }
+            }
+        } else if (useRail) {
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                contentWindowInsets = WindowInsets.systemBars
             ) { innerPadding ->
                 Row(
                     modifier = Modifier
@@ -132,23 +187,14 @@ private fun FluxAppRoot() {
                     }
 
                     Box(modifier = Modifier.weight(1f)) {
-                        DestinationContent(
+                        PrimaryDestinationContent(
                             destination = currentDestination,
-                            askViewModel = askViewModel,
+                            deskViewModel = deskViewModel,
                             libraryViewModel = libraryViewModel,
-                            settingsViewModel = settingsViewModel,
-                            onOpenNote = { noteId ->
-                                libraryViewModel.openNoteById(noteId)
-                                currentDestination = FluxDestination.LIBRARY
-                            },
-                            onOpenFile = { fileName ->
-                                libraryViewModel.openFileFromDeepLink(fileName)
-                                currentDestination = FluxDestination.LIBRARY
-                            },
-                            onOpenMemory = {
-                                libraryViewModel.openMemoryTab()
-                                currentDestination = FluxDestination.LIBRARY
-                            }
+                            onOpenSettings = openSettings,
+                            onOpenNote = openNote,
+                            onOpenFile = openFile,
+                            onOpenMemory = openMemory
                         )
                     }
                 }
@@ -156,33 +202,35 @@ private fun FluxAppRoot() {
         } else {
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.safeDrawing,
+                contentWindowInsets = WindowInsets.systemBars,
                 bottomBar = {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        tonalElevation = 0.dp
-                    ) {
-                        FluxDestination.entries.forEach { dest ->
-                            val selected = currentDestination == dest
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { currentDestination = dest },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.label
-                                    )
-                                },
-                                label = { Text(dest.label) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                modifier = Modifier.testTag("nav_${dest.name.lowercase()}")
-                            )
+                    if (!isCardFocused) {
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            tonalElevation = 0.dp
+                        ) {
+                            FluxDestination.entries.forEach { dest ->
+                                val selected = currentDestination == dest
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { currentDestination = dest },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = dest.label
+                                        )
+                                    },
+                                    label = { Text(dest.label) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.testTag("nav_${dest.name.lowercase()}")
+                                )
+                            }
                         }
                     }
                 }
@@ -193,23 +241,14 @@ private fun FluxAppRoot() {
                         .padding(innerPadding)
                         .consumeWindowInsets(innerPadding)
                 ) {
-                    DestinationContent(
+                    PrimaryDestinationContent(
                         destination = currentDestination,
-                        askViewModel = askViewModel,
+                        deskViewModel = deskViewModel,
                         libraryViewModel = libraryViewModel,
-                        settingsViewModel = settingsViewModel,
-                        onOpenNote = { noteId ->
-                            libraryViewModel.openNoteById(noteId)
-                            currentDestination = FluxDestination.LIBRARY
-                        },
-                        onOpenFile = { fileName ->
-                            libraryViewModel.openFileFromDeepLink(fileName)
-                            currentDestination = FluxDestination.LIBRARY
-                        },
-                        onOpenMemory = {
-                            libraryViewModel.openMemoryTab()
-                            currentDestination = FluxDestination.LIBRARY
-                        }
+                        onOpenSettings = openSettings,
+                        onOpenNote = openNote,
+                        onOpenFile = openFile,
+                        onOpenMemory = openMemory
                     )
                 }
             }
@@ -218,18 +257,19 @@ private fun FluxAppRoot() {
 }
 
 @Composable
-private fun DestinationContent(
+private fun PrimaryDestinationContent(
     destination: FluxDestination,
-    askViewModel: AskViewModel,
+    deskViewModel: DeskViewModel,
     libraryViewModel: LibraryViewModel,
-    settingsViewModel: SettingsViewModel,
+    onOpenSettings: () -> Unit,
     onOpenNote: (String) -> Unit,
     onOpenFile: (String) -> Unit,
     onOpenMemory: () -> Unit
 ) {
     when (destination) {
-        FluxDestination.ASK -> AskScreen(
-            viewModel = askViewModel,
+        FluxDestination.DESK -> DeskScreen(
+            viewModel = deskViewModel,
+            onOpenSettings = onOpenSettings,
             onOpenNote = onOpenNote,
             onOpenFile = onOpenFile,
             onOpenMemory = onOpenMemory
@@ -237,8 +277,40 @@ private fun DestinationContent(
         FluxDestination.LIBRARY -> LibraryScreen(
             viewModel = libraryViewModel
         )
-        FluxDestination.SETTINGS -> SettingsScreen(
-            viewModel = settingsViewModel
-        )
+    }
+}
+
+@Composable
+private fun SecondaryOverlayTopBar(
+    title: String,
+    onBack: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.testTag("overlay_back_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back to Desk",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
     }
 }

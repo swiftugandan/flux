@@ -88,3 +88,22 @@ data class MemoryFactEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "living_cards")
+data class LivingCardEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val subtitle: String,
+    val metricLabel: String = "",
+    val metricValue: String = "",
+    val accentKey: String = "periwinkle",
+    val iconKey: String = "sparkles",
+    val htmlBody: String,
+    val stateJson: String = "{}",
+    val conversationId: String,
+    val revision: Int = 1,
+    val pinned: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+

@@ -86,7 +86,8 @@ class FxEngine(
         promptText: String,
         attachmentImagePath: String? = null,
         attachmentDocumentName: String? = null,
-        documentTextPreview: String? = null
+        documentTextPreview: String? = null,
+        modelContextSuffix: String? = null
     ) {
         if (_liveState.value.isRunning) {
             // If Flux is already thinking, treat follow-up text as a gentle mid-turn steer
@@ -105,7 +106,8 @@ class FxEngine(
                 promptText = promptText,
                 attachmentImagePath = attachmentImagePath,
                 attachmentDocumentName = attachmentDocumentName,
-                documentTextPreview = documentTextPreview
+                documentTextPreview = documentTextPreview,
+                modelContextSuffix = modelContextSuffix
             )
         }
     }
@@ -152,7 +154,8 @@ class FxEngine(
         promptText: String,
         attachmentImagePath: String?,
         attachmentDocumentName: String?,
-        documentTextPreview: String?
+        documentTextPreview: String?,
+        modelContextSuffix: String?
     ) {
         steerQueue.clear()
         val now = System.currentTimeMillis()
@@ -217,6 +220,10 @@ class FxEngine(
                 append(attachmentDocumentName)
                 append("'. Excerpt:]\n")
                 append(documentTextPreview.take(4000))
+            }
+            if (!modelContextSuffix.isNullOrBlank()) {
+                append("\n\n")
+                append(modelContextSuffix.trim())
             }
             if (memoryContextBlock.isNotEmpty()) {
                 append("\n\n")
@@ -663,7 +670,12 @@ class FxEngine(
                         turnId = turnId,
                         stepIndex = stepIndex,
                         attachmentImagePath = attachmentImagePath,
-                        attachmentDocumentName = attachmentDocumentName
+                        attachmentDocumentName = attachmentDocumentName,
+                        onProgressNarration = { msg ->
+                            if (msg.isNotBlank()) {
+                                _liveState.update { it.copy(narration = msg) }
+                            }
+                        }
                     )
                 )
             } catch (e: CancellationException) {

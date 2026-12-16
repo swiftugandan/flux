@@ -82,7 +82,8 @@ data class FxToolContext(
     val turnId: String,
     val stepIndex: Int,
     val attachmentImagePath: String? = null,
-    val attachmentDocumentName: String? = null
+    val attachmentDocumentName: String? = null,
+    val onProgressNarration: (String) -> Unit = {}
 )
 
 sealed class FxRichCard(val cardType: String) {
@@ -147,6 +148,17 @@ sealed class FxRichCard(val cardType: String) {
         val heightDp: Int
     ) : FxRichCard("interactive_visual")
 
+    data class LivingCardRef(
+        val cardId: String,
+        val title: String,
+        val subtitle: String,
+        val metricLabel: String,
+        val metricValue: String,
+        val accentKey: String,
+        val iconKey: String,
+        val isUpdate: Boolean = false
+    ) : FxRichCard("living_card")
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("cardType", cardType)
         when (this@FxRichCard) {
@@ -200,6 +212,16 @@ sealed class FxRichCard(val cardType: String) {
                 put("subtitle", subtitle)
                 put("htmlContent", htmlContent)
                 put("heightDp", heightDp)
+            }
+            is LivingCardRef -> {
+                put("cardId", cardId)
+                put("title", title)
+                put("subtitle", subtitle)
+                put("metricLabel", metricLabel)
+                put("metricValue", metricValue)
+                put("accentKey", accentKey)
+                put("iconKey", iconKey)
+                put("isUpdate", isUpdate)
             }
         }
     }
@@ -258,6 +280,16 @@ sealed class FxRichCard(val cardType: String) {
                     subtitle = obj.optString("subtitle"),
                     htmlContent = obj.optString("htmlContent"),
                     heightDp = obj.optInt("heightDp", 300)
+                )
+                "living_card" -> LivingCardRef(
+                    cardId = obj.optString("cardId"),
+                    title = obj.optString("title"),
+                    subtitle = obj.optString("subtitle"),
+                    metricLabel = obj.optString("metricLabel"),
+                    metricValue = obj.optString("metricValue"),
+                    accentKey = obj.optString("accentKey", "periwinkle"),
+                    iconKey = obj.optString("iconKey", "sparkles"),
+                    isUpdate = obj.optBoolean("isUpdate", false)
                 )
                 else -> null
             }

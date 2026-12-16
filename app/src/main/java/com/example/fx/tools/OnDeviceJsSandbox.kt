@@ -2,6 +2,7 @@ package com.example.fx.tools
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.util.Base64
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -92,7 +93,11 @@ class OnDeviceJsSandbox(private val context: Context) {
                             override fun shouldInterceptRequest(
                                 view: WebView?,
                                 request: WebResourceRequest?
-                            ): WebResourceResponse {
+                            ): WebResourceResponse? {
+                                val scheme = request?.url?.scheme?.lowercase()
+                                if (scheme == "data" || scheme == "about") {
+                                    return null
+                                }
                                 return WebResourceResponse(
                                     "text/plain",
                                     "utf-8",
@@ -115,13 +120,18 @@ class OnDeviceJsSandbox(private val context: Context) {
                         <html>
                         <head>
                           <meta charset="utf-8" />
+                          <link rel="icon" href="data:," />
                           <meta http-equiv="Content-Security-Policy"
                                 content="default-src 'none'; script-src 'unsafe-inline';" />
                         </head>
                         <body></body>
                         </html>
                     """.trimIndent()
-                    wv.loadDataWithBaseURL(null, emptySandboxHtml, "text/html", "utf-8", null)
+                    val encoded = Base64.encodeToString(
+                        emptySandboxHtml.toByteArray(Charsets.UTF_8),
+                        Base64.NO_WRAP
+                    )
+                    wv.loadData(encoded, "text/html", "base64")
                 }
 
                 pageLoaded.await()

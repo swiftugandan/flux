@@ -9,6 +9,7 @@ import com.example.fx.FxEngine
 import com.example.fx.tools.WorkspaceFileManager
 import com.example.fx.tools.createCodeExecutionTools
 import com.example.fx.tools.createDeviceUtilityTools
+import com.example.fx.tools.createLivingCardTools
 import com.example.fx.tools.createMemoryAndNotesTools
 import com.example.fx.tools.createVisionTools
 import com.example.fx.tools.createWebFetchTools
@@ -38,8 +39,8 @@ class FluxContainer(context: Context) {
     val capabilityPacks: List<CapabilityPackInfo> = listOf(
         CapabilityPackInfo(
             packId = "compute",
-            title = "Smart Compute & Visuals",
-            subtitle = "Run private on-device calculations, analyze files, and build interactive charts.",
+            title = "Smart Compute & Living Cards",
+            subtitle = "Run private on-device calculations, analyze files, and sculpt interactive Living Cards.",
             iconKey = "compute"
         ),
         CapabilityPackInfo(
@@ -78,6 +79,7 @@ class FluxContainer(context: Context) {
         dao = dao,
         preferences = preferences,
         tools = buildList {
+            addAll(createLivingCardTools(appContext, dao))
             addAll(createCodeExecutionTools(appContext, fileManager))
             addAll(createWorkspaceTools(fileManager))
             addAll(createMemoryAndNotesTools(dao))

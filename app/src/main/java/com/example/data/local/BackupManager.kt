@@ -11,7 +11,8 @@ data class BackupImportSummary(
     val conversationsImported: Int,
     val notesImported: Int,
     val memoriesImported: Int,
-    val customModesImported: Int
+    val customModesImported: Int,
+    val livingCardsImported: Int = 0
 )
 
 class BackupManager(
@@ -107,6 +108,27 @@ class BackupManager(
             })
         }
         root.put("customModes", modesArray)
+
+        val livingCardsArray = JSONArray()
+        dao.getAllLivingCardsOnce().forEach { card ->
+            livingCardsArray.put(JSONObject().apply {
+                put("id", card.id)
+                put("title", card.title)
+                put("subtitle", card.subtitle)
+                put("metricLabel", card.metricLabel)
+                put("metricValue", card.metricValue)
+                put("accentKey", card.accentKey)
+                put("iconKey", card.iconKey)
+                put("htmlBody", card.htmlBody)
+                put("stateJson", card.stateJson)
+                put("conversationId", card.conversationId)
+                put("revision", card.revision)
+                put("pinned", card.pinned)
+                put("createdAt", card.createdAt)
+                put("updatedAt", card.updatedAt)
+            })
+        }
+        root.put("livingCards", livingCardsArray)
 
         root.toString(2)
     }
@@ -242,11 +264,37 @@ class BackupManager(
                 modeCount++
             }
 
+            var cardCount = 0
+            val livingCards = root.optJSONArray("livingCards") ?: JSONArray()
+            for (i in 0 until livingCards.length()) {
+                val o = livingCards.getJSONObject(i)
+                dao.upsertLivingCard(
+                    LivingCardEntity(
+                        id = o.getString("id"),
+                        title = o.optString("title", "Living Card"),
+                        subtitle = o.optString("subtitle", ""),
+                        metricLabel = o.optString("metricLabel", ""),
+                        metricValue = o.optString("metricValue", ""),
+                        accentKey = o.optString("accentKey", "periwinkle"),
+                        iconKey = o.optString("iconKey", "sparkles"),
+                        htmlBody = o.optString("htmlBody", ""),
+                        stateJson = o.optString("stateJson", "{}"),
+                        conversationId = o.optString("conversationId", ""),
+                        revision = o.optInt("revision", 1),
+                        pinned = o.optBoolean("pinned", false),
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                        updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
+                    )
+                )
+                cardCount++
+            }
+
             BackupImportSummary(
                 conversationsImported = convCount,
                 notesImported = noteCount,
                 memoriesImported = memCount,
-                customModesImported = modeCount
+                customModesImported = modeCount,
+                livingCardsImported = cardCount
             )
         }
     }
