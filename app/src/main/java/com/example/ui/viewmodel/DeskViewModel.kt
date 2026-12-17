@@ -572,7 +572,7 @@ class DeskViewModel(private val container: FluxContainer) : ViewModel() {
                 .ifBlank { "living-card" }
                 .take(40)
             val fileName = "$slug.html"
-            fileManager.writeFile(fileName, buildStandaloneExportHtml(card))
+            fileManager.writeFile(fileName, buildStandaloneExportHtml(container.appContext, card))
             _snackbarMessage.value = "Saved '$fileName' to Library."
         }
     }

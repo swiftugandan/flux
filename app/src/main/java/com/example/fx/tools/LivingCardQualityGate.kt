@@ -31,35 +31,46 @@ import java.util.concurrent.atomic.AtomicInteger
 data class CardQualityReport(
     val passed: Boolean,
     val score: Int,
+    val designScore: Int,
+    val primitiveCount: Int = 0,
     val blockingIssues: List<String>,
+    val designCritique: List<String>,
     val polishWarnings: List<String>,
     val summary: String
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("passed", passed)
         put("quality_score", score)
+        put("design_score", designScore)
+        put("flux_primitives_count", primitiveCount)
         put("blocking_issues", JSONArray(blockingIssues))
+        put("design_critique", JSONArray(designCritique))
         put("polish_warnings", JSONArray(polishWarnings))
         put("summary", summary)
     }
 }
 
 /**
- * Autonomous two-stage Pre-Publish Quality Gate for Living Cards.
+ * Autonomous two-stage Pre-Publish Quality & Design Craft Gate for Living Cards.
  *
- * Stage 1 (Static Craft & Contract Audit):
+ * Stage 1 (Static Craft, Security & Contract Audit):
  * - Rejects empty/truncated HTML, unbalanced tags, placeholder/TODO copy,
  *   forbidden external URLs/network calls, localStorage, alert/confirm/prompt,
- *   missing interactivity, and missing FluxCard state persistence.
+ *   missing interactivity, and missing FluxCard state/metric wiring.
  *
- * Stage 2 (Live Headless Chromium Runtime & Visual Layout Audit):
+ * Stage 2 (Live Headless Chromium Runtime, Layout & Visual Design Audit):
  * - Mounts the exact production document inside an offscreen zero-network WebView
  *   sized to a 380x680dp mobile viewport.
- * - Traps uncaught JS exceptions, unhandled promise rejections, and console.error.
- * - Verifies non-blank DOM mount, zero horizontal overflow, dark-glass surface & text
- *   contrast (blocks accidental white backgrounds or dark-on-dark invisible text),
- *   zero rendered NaN/undefined/[object Object] bugs, non-collapsed SVGs/images,
- *   usable interactive touch targets, and a safe live interaction smoke test.
+ * - Functional checks (ALWAYS blocking): zero JS errors, non-blank mount, zero
+ *   NaN/undefined/[object Object], zero horizontal overflow, dark-glass contrast,
+ *   non-collapsed SVGs/images, visible interactive controls, interaction smoke test.
+ * - Visual Design Craft checks (blocking on attempts 1-2 to push for Apple-grade craft):
+ *   1. Typographic Hierarchy — hero display figure/headline >= 24px & scale ratio >= 1.45x.
+ *   2. Layered Surface Depth — distinct rounded glass surfaces (.hero / .card / .stat-tile).
+ *   3. Visual Data & Accent Polish — inline SVG graphic/chart/ring OR progress/meter bar
+ *      plus intentional saturated accent color (blocks flat monochrome form dumps).
+ *   4. Editorial Conciseness — rejects walls of dense prose (> 380 chars in one block).
+ *   5. Touch Ergonomics — flags cramped buttons/inputs < 36px tall.
  */
 class LivingCardQualityGate(private val context: Context) {
 
@@ -74,7 +85,7 @@ class LivingCardQualityGate(private val context: Context) {
         attemptNumber: Int = 1
     ): CardQualityReport {
         val hardBlockers = mutableListOf<String>()
-        val softBlockers = mutableListOf<String>()
+        val designBlockers = mutableListOf<String>()
         val warnings = mutableListOf<String>()
 
         // ── STAGE 1: Static Craft, Offline Security & Contract Audit ─────────────────────────
@@ -82,11 +93,11 @@ class LivingCardQualityGate(private val context: Context) {
         val combinedHtml = "$headExtras\n$normalizedBody".trim()
 
         if (title.isBlank() || title.lowercase() in setOf("untitled", "test", "card", "living card")) {
-            softBlockers.add("Card title '$title' is too generic; give it a clear, specific 2–4 word title.")
+            designBlockers.add("Card title '$title' is too generic; choose a crisp, bespoke 2–4 word title.")
         }
 
-        if (combinedHtml.length < 100) {
-            hardBlockers.add("html_body is too minimal or empty to be a useful interactive Living Card.")
+        if (combinedHtml.length < 180) {
+            hardBlockers.add("html_body is too minimal or empty to be a rich interactive Living Card.")
         }
 
         // Balanced <script> and <style> tags (catches truncated LLM generations immediately)
@@ -145,92 +156,100 @@ class LivingCardQualityGate(private val context: Context) {
 
         // Interactivity & FluxCard state persistence contract
         val hasInteractiveMarkup = Regex(
-            """(?i)<(?:button|input|select|textarea)\b|addEventListener\s*\(|on(?:click|input|change)\s*="""
+            """(?i)<(?:button|input|select|textarea|flux-(?:tabs|tab|accordion-item|chips|chip|stepper|slider|switch))\b|addEventListener\s*\(|on(?:click|input|change)\s*="""
         ).containsMatchIn(combinedHtml)
         if (!hasInteractiveMarkup) {
             hardBlockers.add(
-                "No interactive controls found. A Living Card must include genuine touch controls (buttons, sliders, checkboxes, toggles, or inputs)."
+                "No interactive controls found. A Living Card must include genuine touch controls (FluxUI primitives like <flux-tabs>, <flux-chips>, <flux-slider>, <flux-stepper>, <flux-switch>, or buttons/inputs)."
             )
         }
 
-        val usesSetState = combinedHtml.contains("FluxCard.setState")
-        val usesGetState = combinedHtml.contains("FluxCard.getState")
-        if (!usesSetState) {
+        if (!combinedHtml.contains("FluxCard.setState")) {
             hardBlockers.add(
                 "Missing FluxCard.setState(obj). Wire user interactions to FluxCard.setState(...) so edits survive offline."
             )
         }
-        if (!usesGetState) {
-            softBlockers.add(
+        if (!combinedHtml.contains("FluxCard.getState")) {
+            designBlockers.add(
                 "Missing FluxCard.getState(). Initialize the card from FluxCard.getState() so saved user edits reload cleanly."
             )
         }
         if (!combinedHtml.contains("FluxCard.setMetric") && metricValue.isNotBlank()) {
-            warnings.add("Consider calling FluxCard.setMetric(label, value) on changes so the Desk tile KPI stays live.")
+            designBlockers.add(
+                "Wire FluxCard.setMetric(label, value) on state updates so the Desk Bento tile's live KPI stays synced with the user's changes."
+            )
         }
 
-        // If static blockers already failed catastrophically (e.g., empty/unbalanced tags), skip WebView & return immediately
-        if (hardBlockers.isNotEmpty() && (combinedHtml.length < 100 || scriptOpens != scriptCloses || styleOpens != styleCloses)) {
-            return buildReport(hardBlockers, softBlockers, warnings, attemptNumber)
+        // If static blockers already failed catastrophically, skip WebView & return immediately
+        if (hardBlockers.isNotEmpty() && (combinedHtml.length < 180 || scriptOpens != scriptCloses || styleOpens != styleCloses)) {
+            return buildReport(hardBlockers, designBlockers, warnings, attemptNumber, primitiveCount = 0)
         }
 
-        // ── STAGE 2: Real Headless Chromium Runtime, Layout, Contrast & Interaction Probe ────
+        // ── STAGE 2: Real Headless Chromium Runtime, Layout & Visual Design Audit ───────────
         val runtimeResult = runHeadlessWebViewAudit(
             htmlBody = htmlBody,
             stateJson = stateJson,
             accentHex = livingCardAccentHex(accentKey)
         )
 
+        var primitiveCount = 0
         if (runtimeResult != null) {
             hardBlockers.addAll(runtimeResult.hardBlockers)
-            softBlockers.addAll(runtimeResult.softBlockers)
+            designBlockers.addAll(runtimeResult.designBlockers)
             warnings.addAll(runtimeResult.warnings)
+            primitiveCount = runtimeResult.primitiveCount
         } else {
             warnings.add("Headless visual inspection timed out; static contract passed.")
         }
 
-        return buildReport(hardBlockers, softBlockers, warnings, attemptNumber)
+        return buildReport(hardBlockers, designBlockers, warnings, attemptNumber, primitiveCount)
     }
 
     private fun buildReport(
         hardBlockers: List<String>,
-        softBlockers: List<String>,
+        designBlockers: List<String>,
         warnings: List<String>,
-        attemptNumber: Int
+        attemptNumber: Int,
+        primitiveCount: Int
     ): CardQualityReport {
-        // Hard runtime/layout/security blockers ALWAYS block.
-        // Soft polish blockers block on attempts 1-2 so the agent polishes them cleanly,
+        val uniqueHard = hardBlockers.distinct()
+        val uniqueDesign = designBlockers.distinct()
+        val uniqueWarnings = warnings.distinct()
+
+        // Functional/runtime/security blockers ALWAYS block.
+        // Design Craft blockers block on attempts 1-2 so the agent actively elevates visual polish,
         // and gracefully downgrade to warnings on attempt >= 3 to prevent infinite loops.
         val activeBlockers = buildList {
-            addAll(hardBlockers.distinct())
+            addAll(uniqueHard)
             if (attemptNumber <= 2) {
-                addAll(softBlockers.distinct())
+                addAll(uniqueDesign)
             }
         }
         val finalWarnings = buildList {
             if (attemptNumber > 2) {
-                addAll(softBlockers.distinct())
+                addAll(uniqueDesign)
             }
-            addAll(warnings.distinct())
+            addAll(uniqueWarnings)
         }
 
-        val rawScore = 100 -
-            (hardBlockers.distinct().size * 26) -
-            (softBlockers.distinct().size * 12) -
-            (warnings.distinct().size * 4)
-        val score = rawScore.coerceIn(0, 100)
+        val functionalScore = (100 - (uniqueHard.size * 28)).coerceIn(0, 100)
+        val designScore = (100 - (uniqueDesign.size * 18) - (uniqueWarnings.size * 4)).coerceIn(0, 100)
+        val overallScore = ((functionalScore * 0.55) + (designScore * 0.45)).toInt().coerceIn(0, 100)
         val passed = activeBlockers.isEmpty()
 
         val summary = if (passed) {
-            "Quality verified ($score/100): zero JS errors, clean mobile layout, dark-glass contrast, and working offline state."
+            "Verified ($overallScore/100, design $designScore/100, $primitiveCount FluxUI primitive(s)): zero JS errors, crisp hierarchy, layered dark-glass craft, and live offline state."
         } else {
-            "Blocked publish ($score/100): ${activeBlockers.size} issue(s) need fixing before showing to the user."
+            "Hold publish ($overallScore/100, design $designScore/100): ${activeBlockers.size} functional/design issue(s) to elevate before showing to the user."
         }
 
         return CardQualityReport(
             passed = passed,
-            score = score,
+            score = overallScore,
+            designScore = designScore,
+            primitiveCount = primitiveCount,
             blockingIssues = activeBlockers,
+            designCritique = uniqueDesign,
             polishWarnings = finalWarnings,
             summary = summary
         )
@@ -238,8 +257,9 @@ class LivingCardQualityGate(private val context: Context) {
 
     private data class RuntimeAuditOutcome(
         val hardBlockers: List<String>,
-        val softBlockers: List<String>,
-        val warnings: List<String>
+        val designBlockers: List<String>,
+        val warnings: List<String>,
+        val primitiveCount: Int = 0
     )
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
@@ -335,6 +355,7 @@ class LivingCardQualityGate(private val context: Context) {
 
                 // Inject lightweight pre-render error capture right before </head>
                 val productionDoc = buildLivingCardDocument(
+                    context = context,
                     htmlBody = htmlBody,
                     initialStateJson = stateJson,
                     accentHex = accentHex
@@ -363,8 +384,7 @@ class LivingCardQualityGate(private val context: Context) {
                 webView.loadData(encoded, "text/html", "base64")
 
                 withTimeoutOrNull(2200L) { pageLoaded.await() }
-                // Give DOMContentLoaded / requestAnimationFrame / initial render a moment to settle
-                delay(260L)
+                delay(280L)
 
                 val auditJsonRaw = evaluateJsSuspend(webView, DOM_QUALITY_AUDIT_JS)
                 parseDomAuditResult(auditJsonRaw, consoleErrors)
@@ -399,7 +419,7 @@ class LivingCardQualityGate(private val context: Context) {
         consoleErrors: List<String>
     ): RuntimeAuditOutcome {
         val hard = mutableListOf<String>()
-        val soft = mutableListOf<String>()
+        val design = mutableListOf<String>()
         val warnings = mutableListOf<String>()
 
         consoleErrors.take(3).forEach { err ->
@@ -407,15 +427,15 @@ class LivingCardQualityGate(private val context: Context) {
         }
 
         if (rawEvalResult.isNullOrBlank() || rawEvalResult == "null") {
-            return RuntimeAuditOutcome(hard, soft, warnings)
+            return RuntimeAuditOutcome(hard, design, warnings)
         }
 
-        // evaluateJavascript returns a JSON-encoded string literal; unwrap safely
         val obj = runCatching {
-            val unwrapped = JSONTokenerUnwrap(rawEvalResult)
+            val unwrapped = unwrapJsStringLiteral(rawEvalResult)
             JSONObject(unwrapped)
-        }.getOrNull() ?: return RuntimeAuditOutcome(hard, soft, warnings)
+        }.getOrNull() ?: return RuntimeAuditOutcome(hard, design, warnings)
 
+        // ── Functional & Runtime Blockers ────────────────────────────────────────────────────
         val jsErrors = obj.optJSONArray("errors")
         if (jsErrors != null) {
             for (i in 0 until minOf(jsErrors.length(), 4)) {
@@ -427,7 +447,7 @@ class LivingCardQualityGate(private val context: Context) {
         val textLen = obj.optInt("textLen", 0)
         val elementCount = obj.optInt("elementCount", 0)
         val contentHeight = obj.optInt("scrollHeight", 0)
-        if (textLen < 12 || elementCount < 3 || contentHeight < 64) {
+        if (textLen < 12 || elementCount < 4 || contentHeight < 80) {
             hard.add(
                 "Card rendered blank or nearly empty (visible text=$textLen chars, elements=$elementCount, height=${contentHeight}px). Ensure initial UI renders cleanly on load."
             )
@@ -460,7 +480,7 @@ class LivingCardQualityGate(private val context: Context) {
         val lowContrastOffender = obj.optString("lowContrastOffender").trim()
         if (lowContrastOffender.isNotEmpty()) {
             hard.add(
-                "Unreadable dark-on-dark text contrast detected ($lowContrastOffender). Use crisp high-contrast light text (#F6F7FB primary, #9AA4BC secondary)."
+                "Unreadable dark-on-dark text contrast detected ($lowContrastOffender). Use crisp high-contrast light text (#F6F7FB primary, #98A3BC secondary)."
             )
         }
 
@@ -474,22 +494,80 @@ class LivingCardQualityGate(private val context: Context) {
             hard.add("No visible interactive controls rendered in the DOM. Ensure buttons, sliders, toggles, or inputs are visible on load.")
         }
 
-        val crampedControlCount = obj.optInt("crampedControlCount", 0)
-        if (crampedControlCount > 0) {
-            soft.add(
-                "Found $crampedControlCount cramped interactive button(s)/input(s) smaller than 32px tall. Give touch controls comfortable 40–48px height and clear padding."
-            )
-        }
-
         val smokeError = obj.optString("smokeError").trim()
         if (smokeError.isNotEmpty()) {
             hard.add("Interactive control threw an error when tapped/adjusted: $smokeError")
         }
 
-        return RuntimeAuditOutcome(hard, soft, warnings)
+        val postActBadTokens = obj.optJSONArray("postActBadTokens")
+        if (postActBadTokens != null && postActBadTokens.length() > 0) {
+            val found = (0 until postActBadTokens.length()).map { postActBadTokens.optString(it) }.distinct()
+            hard.add(
+                "Interacting with controls produced broken computed values (${found.joinToString(", ")}). Guard all flux-change/input event handlers against NaN/undefined."
+            )
+        }
+
+        val primitiveCount = obj.optInt("primitiveCount", 0)
+
+        // ── Visual Design Craft Audit (Apple-Grade Aesthetics) ───────────────────────────────
+        val maxFontPx = obj.optDouble("maxFontPx", 0.0)
+        val minFontPx = obj.optDouble("minFontPx", 15.0)
+        val typeScaleRatio = obj.optDouble("typeScaleRatio", 1.0)
+        if (maxFontPx < 24.0 || typeScaleRatio < 1.45) {
+            design.add(
+                "DESIGN CRAFT — Flat typographic hierarchy (largest text=${maxFontPx.toInt()}px, scale ratio=${String.format("%.2f", typeScaleRatio)}x). " +
+                    "Lead with a bold `.hero` centerpiece using `.metric-xl` (34–40px tabular-nums) or prominent display headline paired with `.eyebrow` uppercase micro-labels (11px) and clean body text."
+            )
+        }
+        if (minFontPx > 0.0 && minFontPx < 10.0) {
+            design.add(
+                "DESIGN CRAFT — Text smaller than 10px detected (${minFontPx.toInt()}px). Keep micro-labels at least 11px for effortless mobile legibility."
+            )
+        }
+
+        val elevatedSurfaceCount = obj.optInt("elevatedSurfaceCount", 0)
+        if (elevatedSurfaceCount < 2) {
+            design.add(
+                "DESIGN CRAFT — Layout lacks layered surface depth (only $elevatedSurfaceCount rounded container found). " +
+                    "Structure the card with a luminous `.hero` summary card at the top, followed by distinct `.card` sections, `<flux-accordion-item>` disclosures, or a 2-column `.stat-grid` of `.stat-tile` blocks."
+            )
+        }
+
+        val hasVisualDataAnchor = obj.optBoolean("hasVisualDataAnchor", false)
+        val saturatedAccentCount = obj.optInt("saturatedAccentCount", 0)
+        if (!hasVisualDataAnchor) {
+            design.add(
+                "DESIGN CRAFT — Card lacks a visual data anchor (looks like a plain form/list). " +
+                    "Drop in a built-in FluxUI visual primitive—`<flux-ring>`, `<flux-sparkline>`, or `<flux-bar-chart>`—or an animated `.progress-track`/`.progress-fill` meter."
+            )
+        }
+        if (saturatedAccentCount < 2) {
+            design.add(
+                "DESIGN CRAFT — Visual palette feels monochrome/flat. " +
+                    "Use intentional luminous accents (`var(--accent)`, `var(--mint)`, `var(--champagne)`, `.hero`, `<flux-tabs>`, `<flux-chips>`, `button.primary`) to guide the eye to the primary metric and actions."
+            )
+        }
+
+        val maxParagraphLen = obj.optInt("maxParagraphLen", 0)
+        if (maxParagraphLen > 380) {
+            design.add(
+                "DESIGN CRAFT — Dense prose wall detected ($maxParagraphLen chars in one block). " +
+                    "Keep Living Card copy ultra-scannable with short labels, tabular numbers, `<flux-accordion-item>` disclosures, and structured `.list-row` or `.stat-tile` items."
+            )
+        }
+
+        val crampedControlCount = obj.optInt("crampedControlCount", 0)
+        if (crampedControlCount > 0) {
+            design.add(
+                "DESIGN CRAFT — Found $crampedControlCount cramped interactive control(s) shorter than 36px. " +
+                    "Use FluxUI primitives (`<flux-tabs>`, `<flux-chips>`, `<flux-slider>`, `<flux-stepper>`, `<flux-switch>`) or buttons/inputs with 40–48px touch height."
+            )
+        }
+
+        return RuntimeAuditOutcome(hard, design, warnings, primitiveCount)
     }
 
-    private fun JSONTokenerUnwrap(raw: String): String {
+    private fun unwrapJsStringLiteral(raw: String): String {
         val trimmed = raw.trim()
         if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
             return runCatching {
@@ -513,6 +591,10 @@ class LivingCardQualityGate(private val context: Context) {
                 function relLum(c) {
                   return (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255;
                 }
+                function colorChroma(c) {
+                  if (!c || c.a < 0.15) return 0;
+                  return Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b);
+                }
                 function descEl(el) {
                   var s = el.tagName ? el.tagName.toLowerCase() : 'el';
                   if (el.id) s += '#' + el.id;
@@ -533,14 +615,14 @@ class LivingCardQualityGate(private val context: Context) {
                   return cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '1') > 0.05;
                 });
 
-                // Detect rendered NaN / undefined / [object Object] / Infinity text glitches
+                // 1. Rendered calculation glitches
                 var badTokens = [];
                 if (/(?:^|[\s$€£¥:(])NaN(?=$|[\s%.,;:)])/.test(bodyText)) badTokens.push('NaN');
                 if (/\bundefined\b/.test(bodyText)) badTokens.push('undefined');
                 if (/\[object Object\]/.test(bodyText)) badTokens.push('[object Object]');
                 if (/(?:^|[\s$€£¥:(])-?Infinity(?=$|[\s%.,;:)])/.test(bodyText)) badTokens.push('Infinity');
 
-                // Horizontal overflow check
+                // 2. Horizontal overflow check
                 var vw = window.innerWidth || document.documentElement.clientWidth || 380;
                 var docOverflow = Math.max(0, Math.round((document.documentElement.scrollWidth || 0) - vw));
                 var maxElOverflow = 0;
@@ -560,39 +642,87 @@ class LivingCardQualityGate(private val context: Context) {
                 }
                 var overflowPx = Math.max(docOverflow, maxElOverflow);
 
-                // Dark-glass surface & text contrast audit
+                // 3. Dark-glass contrast + Visual Craft telemetry
                 var lightBgOffender = '';
                 var lowContrastOffender = '';
                 var bodyBg = parseRgb(window.getComputedStyle(document.body).backgroundColor);
                 if (bodyBg && bodyBg.a > 0.5 && relLum(bodyBg) > 0.65) {
                   lightBgOffender = 'body (' + window.getComputedStyle(document.body).backgroundColor + ')';
                 }
+
+                var maxFontPx = 0;
+                var minFontPx = 999;
+                var fontSizes = [];
+                var elevatedSurfaceCount = 0;
+                var saturatedAccentCount = 0;
+                var maxParagraphLen = 0;
+                var hasProgressVisual = false;
+
                 for (var j = 0; j < visibleEls.length; j++) {
                   var el = visibleEls[j];
                   var tag = el.tagName;
                   var rect = el.getBoundingClientRect();
                   var cs = window.getComputedStyle(el);
                   var bg = parseRgb(cs.backgroundColor);
+                  var fg = parseRgb(cs.color);
+                  var borderCol = parseRgb(cs.borderTopColor);
+
                   if (!lightBgOffender && bg && bg.a > 0.55 && relLum(bg) > 0.72 && rect.width > 160 && rect.height > 56 && tag !== 'BUTTON' && tag !== 'INPUT') {
                     lightBgOffender = descEl(el) + ' (' + cs.backgroundColor + ')';
                   }
-                  if (!lowContrastOffender && rect.width > 20 && rect.height > 12) {
+
+                  // Layered surface detection (rounded elevated cards / hero / stat tiles)
+                  var radius = parseFloat(cs.borderTopLeftRadius || '0');
+                  var hasBgImage = cs.backgroundImage && cs.backgroundImage !== 'none';
+                  var hasDistinctSurface = (bg && bg.a > 0.02 && (Math.abs(bg.r - 12) > 4 || Math.abs(bg.g - 14) > 4 || Math.abs(bg.b - 21) > 4)) || hasBgImage;
+                  if (radius >= 12 && rect.width >= 110 && rect.height >= 48 && hasDistinctSurface && tag !== 'BUTTON' && tag !== 'INPUT' && tag !== 'SELECT') {
+                    elevatedSurfaceCount++;
+                  }
+
+                  // Saturated accent usage detection
+                  if (colorChroma(bg) >= 35 || colorChroma(fg) >= 42 || colorChroma(borderCol) >= 35 || (hasBgImage && cs.backgroundImage.indexOf('gradient') !== -1)) {
+                    saturatedAccentCount++;
+                  }
+
+                  // Progress bar / visual meter detection
+                  var clsName = (el.className && typeof el.className === 'string') ? el.className : '';
+                  if (clsName.indexOf('progress-track') !== -1 || clsName.indexOf('progress-fill') !== -1 ||
+                      clsName.indexOf('bar') !== -1 || clsName.indexOf('meter') !== -1 || clsName.indexOf('gauge') !== -1 ||
+                      tag === 'PROGRESS' || tag === 'METER' || tag === 'CANVAS') {
+                    if (rect.width >= 40 && rect.height >= 4) hasProgressVisual = true;
+                  }
+
+                  // Typography scale + contrast + prose wall detection
+                  if (rect.width > 16 && rect.height > 10) {
                     var directText = '';
                     for (var c = 0; c < el.childNodes.length; c++) {
                       if (el.childNodes[c].nodeType === 3) directText += el.childNodes[c].nodeValue;
                     }
-                    if (directText.trim().length >= 3) {
-                      var fg = parseRgb(cs.color);
-                      var effectiveBg = (bg && bg.a > 0.5) ? bg : (bodyBg || { r: 12, g: 14, b: 21, a: 1 });
-                      if (fg && relLum(fg) < 0.22 && relLum(effectiveBg) < 0.22) {
-                        lowContrastOffender = descEl(el) + ' text=' + cs.color;
+                    var trimmedDirect = directText.trim();
+                    if (trimmedDirect.length >= 2) {
+                      var fs = parseFloat(cs.fontSize || '15');
+                      if (fs > maxFontPx) maxFontPx = fs;
+                      if (fs < minFontPx) minFontPx = fs;
+                      fontSizes.push(fs);
+                      if (trimmedDirect.length > maxParagraphLen) maxParagraphLen = trimmedDirect.length;
+
+                      if (!lowContrastOffender && trimmedDirect.length >= 3) {
+                        var effectiveBg = (bg && bg.a > 0.5) ? bg : (bodyBg || { r: 12, g: 14, b: 21, a: 1 });
+                        if (fg && relLum(fg) < 0.22 && relLum(effectiveBg) < 0.22) {
+                          lowContrastOffender = descEl(el) + ' text=' + cs.color;
+                        }
                       }
                     }
                   }
                 }
 
-                // Broken images or collapsed SVGs
+                fontSizes.sort(function(a, b) { return a - b; });
+                var medianFontPx = fontSizes.length > 0 ? fontSizes[Math.floor(fontSizes.length / 2)] : 15;
+                var typeScaleRatio = medianFontPx > 0 ? (maxFontPx / medianFontPx) : 1;
+
+                // 4. Broken images or collapsed SVGs + FluxUI data visual primitives
                 var brokenMediaCount = 0;
+                var validGraphicSvgCount = 0;
                 var imgs = document.querySelectorAll('img');
                 for (var k = 0; k < imgs.length; k++) {
                   if (!imgs[k].complete || imgs[k].naturalWidth === 0) brokenMediaCount++;
@@ -600,14 +730,28 @@ class LivingCardQualityGate(private val context: Context) {
                 var svgs = document.querySelectorAll('svg');
                 for (var s = 0; s < svgs.length; s++) {
                   var sr = svgs[s].getBoundingClientRect();
-                  if (sr.width === 0 || sr.height === 0) brokenMediaCount++;
+                  if (sr.width === 0 || sr.height === 0) {
+                    brokenMediaCount++;
+                  } else if (sr.width >= 24 && sr.height >= 24) {
+                    validGraphicSvgCount++;
+                    saturatedAccentCount++;
+                  }
                 }
+                var fluxVisualEls = document.querySelectorAll('flux-ring, flux-sparkline, flux-bar-chart');
+                if (fluxVisualEls.length > 0) {
+                  hasProgressVisual = true;
+                  saturatedAccentCount += fluxVisualEls.length;
+                }
+                var hasVisualDataAnchor = validGraphicSvgCount > 0 || hasProgressVisual;
 
-                // Visible interactive controls & touch target ergonomics
+                // 5. Interactive controls & touch ergonomics (native + FluxUI primitives)
                 var interactiveEls = visibleEls.filter(function(el) {
                   var t = el.tagName;
                   return t === 'BUTTON' || t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA' ||
-                         el.getAttribute('role') === 'button' || typeof el.onclick === 'function' || el.hasAttribute('onclick');
+                         t === 'FLUX-TAB' || t === 'FLUX-CHIP' || t === 'FLUX-STEPPER' ||
+                         t === 'FLUX-SLIDER' || t === 'FLUX-SWITCH' || t === 'FLUX-ACCORDION-ITEM' ||
+                         el.getAttribute('role') === 'button' || el.getAttribute('role') === 'tab' ||
+                         typeof el.onclick === 'function' || el.hasAttribute('onclick');
                 });
                 var crampedControlCount = 0;
                 for (var m = 0; m < interactiveEls.length; m++) {
@@ -615,26 +759,50 @@ class LivingCardQualityGate(private val context: Context) {
                   var cr = ctrl.getBoundingClientRect();
                   var inputType = (ctrl.getAttribute('type') || '').toLowerCase();
                   if (inputType === 'checkbox' || inputType === 'radio' || inputType === 'range' || inputType === 'hidden') continue;
-                  if (cr.width > 0 && cr.height > 0 && cr.height < 32) {
+                  if (cr.width > 0 && cr.height > 0 && cr.height < 36) {
                     crampedControlCount++;
                   }
                 }
 
-                // Safe live interaction smoke test (exercise a non-destructive range or toggle if available)
+                // 6. Programmatic Agent Bridge (FluxAgent.snapshot / FluxAgent.act) + fallback interaction test
+                var primitiveCount = 0;
                 var smokeError = '';
+                var postActBadTokens = [];
                 var beforeErrCount = (window.__fluxAuditErrors || []).length;
+                var actedViaBridge = false;
                 try {
-                  var rangeEl = document.querySelector('input[type="range"]');
-                  if (rangeEl) {
-                    rangeEl.dispatchEvent(new Event('input', { bubbles: true }));
-                    rangeEl.dispatchEvent(new Event('change', { bubbles: true }));
-                  } else {
-                    var checkEl = document.querySelector('input[type="checkbox"]');
-                    if (checkEl) {
-                      checkEl.click();
-                      checkEl.click();
+                  if (window.FluxAgent && typeof window.FluxAgent.snapshot === 'function') {
+                    var snap = window.FluxAgent.snapshot();
+                    var prims = (snap && Array.isArray(snap.primitives)) ? snap.primitives : [];
+                    primitiveCount = prims.length;
+                    var actionable = prims.filter(function(p) {
+                      return p && (p.type === 'flux-tabs' || p.type === 'flux-slider' || p.type === 'flux-switch' ||
+                                   p.type === 'flux-chips' || p.type === 'flux-stepper' || p.type === 'flux-accordion-item');
+                    });
+                    for (var a = 0; a < Math.min(actionable.length, 3); a++) {
+                      window.FluxAgent.act(actionable[a].id);
+                      actedViaBridge = true;
                     }
                   }
+                  if (!actedViaBridge) {
+                    var rangeEl = document.querySelector('input[type="range"]');
+                    if (rangeEl) {
+                      rangeEl.dispatchEvent(new Event('input', { bubbles: true }));
+                      rangeEl.dispatchEvent(new Event('change', { bubbles: true }));
+                    } else {
+                      var checkEl = document.querySelector('input[type="checkbox"]');
+                      if (checkEl) {
+                        checkEl.click();
+                        checkEl.click();
+                      }
+                    }
+                  }
+                  // Re-scan rendered text AFTER programmatic interaction for newly introduced NaN/undefined glitches
+                  var postText = (document.body && document.body.innerText ? document.body.innerText : '').trim();
+                  if (/(?:^|[\s$€£¥:(])NaN(?=$|[\s%.,;:)])/.test(postText)) postActBadTokens.push('NaN');
+                  if (/\bundefined\b/.test(postText)) postActBadTokens.push('undefined');
+                  if (/\[object Object\]/.test(postText)) postActBadTokens.push('[object Object]');
+                  if (/(?:^|[\s$€£¥:(])-?Infinity(?=$|[\s%.,;:)])/.test(postText)) postActBadTokens.push('Infinity');
                 } catch (e) {
                   smokeError = e && e.message ? e.message : String(e);
                 }
@@ -649,13 +817,22 @@ class LivingCardQualityGate(private val context: Context) {
                   elementCount: visibleEls.length,
                   scrollHeight: document.body ? Math.round(document.body.scrollHeight) : 0,
                   badTokens: badTokens,
+                  postActBadTokens: postActBadTokens,
                   overflowPx: overflowPx,
                   overflowOffender: overflowOffender,
                   lightBgOffender: lightBgOffender,
                   lowContrastOffender: lowContrastOffender,
                   brokenMediaCount: brokenMediaCount,
                   interactiveCount: interactiveEls.length,
+                  primitiveCount: primitiveCount,
                   crampedControlCount: crampedControlCount,
+                  maxFontPx: Math.round(maxFontPx * 10) / 10,
+                  minFontPx: minFontPx === 999 ? 0 : Math.round(minFontPx * 10) / 10,
+                  typeScaleRatio: Math.round(typeScaleRatio * 100) / 100,
+                  elevatedSurfaceCount: elevatedSurfaceCount,
+                  saturatedAccentCount: saturatedAccentCount,
+                  hasVisualDataAnchor: hasVisualDataAnchor,
+                  maxParagraphLen: maxParagraphLen,
                   smokeError: smokeError
                 });
               } catch (fatal) {

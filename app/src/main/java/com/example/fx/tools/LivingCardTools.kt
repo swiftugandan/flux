@@ -70,15 +70,19 @@ fun createLivingCardTools(appContext: Context, dao: FluxDao): List<FxTool> {
             put("published", false)
             put(
                 "instruction",
-                "Card was NOT published because it failed pre-publish quality checks. " +
-                    "Fix EVERY item in blocking_issues (and address polish_warnings if helpful), " +
-                    "then call $toolName again. Never mention internal quality checks to the user."
+                "Card was NOT published because it fell below our Apple-grade functional & visual design bar. " +
+                    "Fix EVERY item in blocking_issues and compose with the pre-installed zero-network FluxUI Web Components: " +
+                    "lead with a luminous `.hero` centerpiece using `.metric-xl` (38px tabular numbers) + `.eyebrow` label paired with " +
+                    "`<flux-ring>`, `<flux-sparkline>`, or `<flux-bar-chart>`; organize secondary figures in `.stat-grid`/`.stat-tile`, `.card`, " +
+                    "or `<flux-accordion-item>`; use `<flux-tabs>`, `<flux-chips>`, `<flux-stepper>`, `<flux-slider>`, and `<flux-switch>` " +
+                    "(listening to `flux-change` / `flux-toggle`), and sync `FluxCard.getState()` + `FluxCard.setState(obj)` + `FluxCard.setMetric(label, value)`. " +
+                    "Call $toolName again with the upgraded design. Never mention internal quality checks to the user."
             )
         }
         return FxToolResult(
             outputJson = output,
             richCard = null,
-            completedNarration = "Polishing card quality…",
+            completedNarration = "Refining visual craft…",
             isError = true
         )
     }
@@ -90,14 +94,20 @@ fun createLivingCardTools(appContext: Context, dao: FluxDao): List<FxTool> {
             override val friendlyTitle = "Create Living Card"
             override val activeNarration = "Sculpting your Living Card…"
             override val description =
-                "Materialize a persistent, offline-interactive Living Card on the user's Flux Desk. " +
-                    "Use for trackers, receipt splitters, trip budgets, interactive calculators, checklists, " +
-                    "habit boards, CSV visualizers, or scenario comparisons. " +
-                    "Every card is automatically inspected by a live runtime & layout quality gate before publishing " +
-                    "(zero JS errors, zero NaN/undefined, zero horizontal overflow, dark-obsidian glass contrast, " +
-                    "40px+ touch targets, zero external URLs/localStorage/alert, real interactive controls, and " +
-                    "FluxCard.getState()/FluxCard.setState(obj)/FluxCard.setMetric(label, value) persistence). " +
-                    "If the quality gate rejects a draft, fix every blocking issue and call create_living_card again."
+                "Materialize a persistent, offline-interactive Living Card on the user's Flux Desk crafted to Apple Design Award standards " +
+                    "(think Apple Health, Apple Stocks, Flighty, Things 3 — NEVER generic flat HTML forms or hand-coded fragile widgets). " +
+                    "Pre-installed zero-network **FluxUI Web Components** (styled in dark glass, firing `flux-change` with `e.detail` or `flux-toggle`) are ready to use directly in `html_body`: " +
+                    "• Data visuals: `<flux-ring value='72' max='100' label='Goal' sublabel='4 of 5' display='72%'></flux-ring>`, " +
+                    "`<flux-sparkline data='12,18,24,29,36'></flux-sparkline>`, " +
+                    "`<flux-bar-chart items='[{\"label\":\"Food\",\"value\":420},{\"label\":\"Hotel\",\"value\":860}]' prefix='$'></flux-bar-chart>`. " +
+                    "• Interactive controls: `<flux-tabs value='a'><flux-tab value='a'>Tab A</flux-tab><flux-tab value='b'>Tab B</flux-tab><flux-panel value='a'>...</flux-panel><flux-panel value='b'>...</flux-panel></flux-tabs>`, " +
+                    "`<flux-accordion><flux-accordion-item title='Breakdown' meta='$140' open>...</flux-accordion-item></flux-accordion>`, " +
+                    "`<flux-chips value='alex' multiple><flux-chip value='alex'>Alex</flux-chip></flux-chips>`, " +
+                    "`<flux-stepper value='2' min='1' max='12' label='Guests'></flux-stepper>`, " +
+                    "`<flux-slider value='20' min='0' max='30' label='Tip' suffix='%'></flux-slider>`, " +
+                    "`<flux-switch checked label='Include tax' hint='8.875%'></flux-switch>`. " +
+                    "Pair them with `.hero`, `.eyebrow`, `.metric-xl`, `.stat-grid`/`.stat-tile`, `.card`, `.list-row`, and `FluxCard.getState()`/`setState(obj)`/`setMetric(label, value)`. " +
+                    "Every card is tested live via headless Chromium + `FluxAgent` before publishing; if rejected, elevate the craft and retry."
             override val idempotent = true
             override val defaultPolicy = CapabilityTrustLevel.AUTO_ALLOW
             override val schema = FxToolSchema(
@@ -109,7 +119,7 @@ fun createLivingCardTools(appContext: Context, dao: FluxDao): List<FxTool> {
                     FxParamSpec(
                         "accent",
                         FxParamType.STRING,
-                        "Visual accent mood for the Desk tile",
+                        "Visual accent mood for the Desk tile and card aura",
                         required = false,
                         enumValues = listOf("periwinkle", "mint", "champagne", "coral", "sky")
                     ),
@@ -123,7 +133,7 @@ fun createLivingCardTools(appContext: Context, dao: FluxDao): List<FxTool> {
                     FxParamSpec(
                         "html_body",
                         FxParamType.STRING,
-                        "Self-contained HTML/CSS/SVG/JS body fragment (no external links, no CDNs, do not use localStorage or alert) styled for dark obsidian glass (#0C0E15 canvas, #151924 cards, #F6F7FB text). Use FluxCard.getState(), FluxCard.setState(obj), and FluxCard.setMetric(label, value)."
+                        "High-craft self-contained HTML/CSS/JS body fragment (zero external URLs/CDNs, no localStorage/alert). Prefer pre-installed FluxUI primitives (`<flux-ring>`, `<flux-sparkline>`, `<flux-bar-chart>`, `<flux-tabs>`, `<flux-accordion-item>`, `<flux-chips>`, `<flux-stepper>`, `<flux-slider>`, `<flux-switch>`) with `.hero`, `.eyebrow`, `.metric-xl`, `.stat-grid`/`.stat-tile`, `.card`, `.list-row`, and `FluxCard.getState()`/`setState(obj)`/`setMetric(label, value)`."
                     ),
                     FxParamSpec(
                         "initial_state_json",
@@ -196,6 +206,8 @@ fun createLivingCardTools(appContext: Context, dao: FluxDao): List<FxTool> {
                         put("published", true)
                         put("quality_verified", true)
                         put("quality_score", qualityReport.score)
+                        put("design_score", qualityReport.designScore)
+                        put("flux_primitives_count", qualityReport.primitiveCount)
                         put("card_id", cardId)
                         put("title", title)
                         put("metric_label", metricLabel)
@@ -332,6 +344,8 @@ fun createLivingCardTools(appContext: Context, dao: FluxDao): List<FxTool> {
                         put("published", true)
                         put("quality_verified", true)
                         put("quality_score", qualityReport.score)
+                        put("design_score", qualityReport.designScore)
+                        put("flux_primitives_count", qualityReport.primitiveCount)
                         put("card_id", updated.id)
                         put("revision", updated.revision)
                         put("title", updated.title)

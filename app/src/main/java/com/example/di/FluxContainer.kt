@@ -27,7 +27,7 @@ data class CapabilityPackInfo(
 )
 
 class FluxContainer(context: Context) {
-    private val appContext = context.applicationContext
+    val appContext: Context = context.applicationContext
     private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val database: FluxDatabase = FluxDatabase.getInstance(appContext)

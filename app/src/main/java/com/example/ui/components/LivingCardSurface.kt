@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.os.Handler
 import android.os.Looper
@@ -42,6 +43,18 @@ import java.io.ByteArrayInputStream
 
 private const val MAX_BRIDGE_STATE_BYTES = 32_768
 
+@Volatile
+private var cachedFluxUiKitJs: String? = null
+
+internal fun loadFluxUiKitJs(context: Context): String {
+    cachedFluxUiKitJs?.let { return it }
+    val loaded = runCatching {
+        context.applicationContext.assets.open("flux_ui_kit.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }.getOrDefault("")
+    cachedFluxUiKitJs = loaded
+    return loaded
+}
+
 fun livingCardAccentColor(accentKey: String): Color = when (accentKey.lowercase()) {
     "mint" -> AuroraMint
     "champagne" -> WarmChampagne
@@ -56,6 +69,15 @@ fun livingCardAccentHex(accentKey: String): String = when (accentKey.lowercase()
     "coral" -> "#FF7E8D"
     "sky" -> "#6BCBFF"
     else -> "#7B93FF"
+}
+
+private fun hexToRgbTriplet(hex: String): String {
+    val clean = hex.removePrefix("#")
+    if (clean.length != 6) return "123, 147, 255"
+    val r = clean.substring(0, 2).toIntOrNull(16) ?: 123
+    val g = clean.substring(2, 4).toIntOrNull(16) ?: 147
+    val b = clean.substring(4, 6).toIntOrNull(16) ?: 255
+    return "$r, $g, $b"
 }
 
 fun livingCardIconFor(iconKey: String): ImageVector = when (iconKey.lowercase()) {
@@ -198,6 +220,7 @@ fun LivingCardWebView(
                 tag = reloadKey
                 loadHtmlSafely(
                     buildLivingCardDocument(
+                        context = ctx,
                         htmlBody = htmlBody,
                         initialStateJson = initialStateJson,
                         accentHex = livingCardAccentHex(accentKey)
@@ -210,6 +233,7 @@ fun LivingCardWebView(
                 webView.tag = reloadKey
                 webView.loadHtmlSafely(
                     buildLivingCardDocument(
+                        context = webView.context,
                         htmlBody = htmlBody,
                         initialStateJson = initialStateJson,
                         accentHex = livingCardAccentHex(accentKey)
@@ -234,8 +258,9 @@ internal fun WebView.loadHtmlSafely(htmlDocument: String) {
     loadData(encoded, "text/html", "base64")
 }
 
-fun buildStandaloneExportHtml(card: LivingCardEntity): String {
+fun buildStandaloneExportHtml(context: Context, card: LivingCardEntity): String {
     return buildLivingCardDocument(
+        context = context,
         htmlBody = card.htmlBody,
         initialStateJson = card.stateJson,
         accentHex = livingCardAccentHex(card.accentKey)
@@ -297,12 +322,15 @@ internal fun normalizeHtmlBodyFragment(rawHtml: String): Pair<String, String> {
 }
 
 internal fun buildLivingCardDocument(
+    context: Context,
     htmlBody: String,
     initialStateJson: String,
     accentHex: String
 ): String {
     val (extraHeadStyles, sanitizedBody) = normalizeHtmlBodyFragment(htmlBody)
     val safeInitialState = escapeJsonForInlineScript(initialStateJson)
+    val accentRgb = hexToRgbTriplet(accentHex)
+    val fluxUiKitJs = loadFluxUiKitJs(context).replace("</script>", "<\\/script>")
 
     return """
         <!DOCTYPE html>
@@ -316,40 +344,89 @@ internal fun buildLivingCardDocument(
           <style>
             :root {
               --bg: #0C0E15;
-              --card: #151924;
-              --card-elevated: #1C2232;
+              --card: rgba(22, 26, 38, 0.90);
+              --card-solid: #151924;
+              --card-elevated: #1E2436;
               --text: #F6F7FB;
-              --muted: #9AA4BC;
+              --muted: #98A3BC;
+              --subtle: #6E7891;
               --accent: $accentHex;
+              --accent-rgb: $accentRgb;
               --mint: #4CE0B3;
               --champagne: #F5C77E;
+              --coral: #FF7E8D;
+              --sky: #6BCBFF;
               --border: rgba(255, 255, 255, 0.09);
+              --border-strong: rgba(255, 255, 255, 0.16);
+              --specular: inset 0 1px 0 rgba(255, 255, 255, 0.08);
             }
             * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
             html, body {
               margin: 0;
-              padding: 16px;
+              padding: 16px 16px 28px 16px;
               min-height: 100%;
-              background: var(--bg);
+              background-color: var(--bg);
+              background-image: radial-gradient(ellipse 90% 260px at 50% -30px, rgba(var(--accent-rgb), 0.18), transparent 72%);
+              background-repeat: no-repeat;
               color: var(--text);
-              font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+              font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
               font-size: 15px;
-              line-height: 1.5;
+              line-height: 1.48;
               overflow-x: hidden;
               font-variant-numeric: tabular-nums;
+              -webkit-font-smoothing: antialiased;
+            }
+            @keyframes fluxFadeUp {
+              from { opacity: 0; transform: translateY(6px); }
+              to { opacity: 1; transform: translateY(0); }
             }
             h1, h2, h3 {
-              margin: 0 0 8px 0;
+              margin: 0 0 6px 0;
               font-weight: 600;
-              letter-spacing: -0.02em;
+              letter-spacing: -0.025em;
+              color: var(--text);
             }
+            h1 { font-size: 24px; line-height: 1.2; }
+            h2 { font-size: 18px; line-height: 1.28; }
+            h3 { font-size: 15px; line-height: 1.35; }
             p { margin: 0 0 10px 0; color: var(--muted); }
+            .eyebrow {
+              font-size: 11px;
+              font-weight: 600;
+              letter-spacing: 0.08em;
+              text-transform: uppercase;
+              color: var(--muted);
+            }
+            .hero {
+              background: linear-gradient(155deg, rgba(var(--accent-rgb), 0.18) 0%, rgba(20, 24, 36, 0.96) 68%);
+              border: 1px solid rgba(var(--accent-rgb), 0.34);
+              border-radius: 24px;
+              padding: 20px;
+              margin-bottom: 14px;
+              box-shadow: var(--specular), 0 14px 36px rgba(0, 0, 0, 0.34);
+              animation: fluxFadeUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+            }
             .card {
               background: var(--card);
               border: 1px solid var(--border);
               border-radius: 20px;
               padding: 16px;
               margin-bottom: 12px;
+              box-shadow: var(--specular), 0 8px 24px rgba(0, 0, 0, 0.22);
+              animation: fluxFadeUp 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+            }
+            .stat-grid {
+              display: grid;
+              grid-template-columns: repeat(2, minmax(0, 1fr));
+              gap: 10px;
+              margin-bottom: 12px;
+            }
+            .stat-tile {
+              background: rgba(255, 255, 255, 0.035);
+              border: 1px solid var(--border);
+              border-radius: 18px;
+              padding: 14px;
+              box-shadow: var(--specular);
             }
             .row {
               display: flex;
@@ -357,40 +434,114 @@ internal fun buildLivingCardDocument(
               justify-content: space-between;
               gap: 12px;
             }
-            .pill {
+            .list-row {
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+              gap: 12px;
+              padding: 12px 0;
+              border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+            }
+            .list-row:last-child { border-bottom: none; padding-bottom: 2px; }
+            .pill, .chip {
               display: inline-flex;
               align-items: center;
+              justify-content: center;
               gap: 6px;
-              padding: 6px 12px;
+              padding: 7px 13px;
               border-radius: 999px;
               background: rgba(255, 255, 255, 0.06);
               border: 1px solid var(--border);
+              color: var(--text);
               font-size: 13px;
               font-weight: 500;
+              transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+            }
+            .chip { min-height: 40px; cursor: pointer; }
+            .chip.active, .pill.accent {
+              background: rgba(var(--accent-rgb), 0.20);
+              border-color: rgba(var(--accent-rgb), 0.52);
+              color: var(--accent);
+            }
+            .segmented {
+              display: flex;
+              padding: 4px;
+              border-radius: 999px;
+              background: rgba(255, 255, 255, 0.05);
+              border: 1px solid var(--border);
+              gap: 4px;
+            }
+            .seg-btn {
+              flex: 1;
+              min-height: 40px;
+              padding: 8px 12px;
+              border-radius: 999px;
+              border: none;
+              background: transparent;
+              color: var(--muted);
+              font-size: 13px;
+              font-weight: 600;
+              box-shadow: none;
+            }
+            .seg-btn.active {
+              background: var(--card-elevated);
+              color: var(--text);
+              box-shadow: var(--specular), 0 4px 12px rgba(0, 0, 0, 0.25);
+            }
+            .metric-xl {
+              font-size: 38px;
+              font-weight: 700;
+              line-height: 1.08;
+              letter-spacing: -0.04em;
+              font-variant-numeric: tabular-nums;
+              color: var(--text);
             }
             .metric {
-              font-size: 28px;
+              font-size: 26px;
               font-weight: 700;
+              line-height: 1.15;
               letter-spacing: -0.03em;
               font-variant-numeric: tabular-nums;
+              color: var(--text);
+            }
+            .progress-track {
+              width: 100%;
+              height: 8px;
+              border-radius: 999px;
+              background: rgba(255, 255, 255, 0.08);
+              overflow: hidden;
+            }
+            .progress-fill {
+              height: 100%;
+              border-radius: 999px;
+              background: linear-gradient(90deg, var(--accent), var(--mint));
+              transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
             }
             button {
               min-height: 44px;
               padding: 10px 16px;
               border-radius: 999px;
-              border: 1px solid rgba(255, 255, 255, 0.14);
+              border: 1px solid var(--border-strong);
               background: var(--card-elevated);
               color: var(--text);
               font-size: 14px;
               font-weight: 600;
+              letter-spacing: -0.01em;
               cursor: pointer;
-              transition: transform 0.12s ease, background 0.15s ease;
+              box-shadow: var(--specular);
+              transition: transform 0.12s ease, background 0.16s ease, border-color 0.16s ease;
             }
             button:active { transform: scale(0.97); }
             button.primary {
-              background: var(--accent);
+              background: linear-gradient(135deg, var(--accent), rgba(var(--accent-rgb), 0.82));
               color: #0B0D14;
               border-color: transparent;
+              box-shadow: 0 6px 20px rgba(var(--accent-rgb), 0.34);
+            }
+            button.ghost {
+              background: rgba(255, 255, 255, 0.04);
+              border-color: var(--border);
+              box-shadow: none;
             }
             input[type="text"], input[type="number"], select, textarea {
               width: 100%;
@@ -398,25 +549,146 @@ internal fun buildLivingCardDocument(
               padding: 10px 14px;
               border-radius: 14px;
               border: 1px solid var(--border);
-              background: #10141F;
+              background: rgba(12, 15, 24, 0.85);
               color: var(--text);
               font-size: 15px;
               outline: none;
+              transition: border-color 0.16s ease, box-shadow 0.16s ease;
             }
-            input[type="text"]:focus, input[type="number"]:focus, select:focus {
+            input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:focus {
               border-color: var(--accent);
+              box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.22);
             }
             input[type="range"] {
+              -webkit-appearance: none;
+              appearance: none;
               width: 100%;
-              min-height: 36px;
-              accent-color: var(--accent);
+              height: 6px;
+              margin: 14px 0;
+              border-radius: 999px;
+              background: rgba(255, 255, 255, 0.12);
+              outline: none;
+            }
+            input[type="range"]::-webkit-slider-thumb {
+              -webkit-appearance: none;
+              appearance: none;
+              width: 24px;
+              height: 24px;
+              border-radius: 50%;
+              background: var(--accent);
+              border: 2px solid #0C0E15;
+              box-shadow: 0 2px 10px rgba(var(--accent-rgb), 0.55);
+              cursor: pointer;
             }
             input[type="checkbox"] {
               width: 22px;
               height: 22px;
               accent-color: var(--accent);
+              cursor: pointer;
             }
             svg { max-width: 100%; height: auto; display: block; }
+            /* ── FluxUI Web Component Dark-Glass Skin (data-* state-driven) ── */
+            flux-ring, flux-sparkline, flux-bar-chart, flux-tabs, flux-panel,
+            flux-accordion, flux-accordion-item, flux-chips, flux-stepper, flux-slider, flux-switch {
+              display: block;
+            }
+            .fx-ring-wrap { display: flex; align-items: center; gap: 16px; }
+            .fx-ring-svg-box { position: relative; flex-shrink: 0; display: grid; place-items: center; }
+            .fx-ring-center { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+            .fx-ring-val { font-size: 20px; font-weight: 700; letter-spacing: -0.03em; color: var(--text); }
+            .fx-ring-meta { min-width: 0; }
+            .fx-ring-label { font-size: 16px; font-weight: 600; color: var(--text); letter-spacing: -0.02em; }
+            .fx-ring-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+            .fx-bars { display: flex; flex-direction: column; gap: 12px; }
+            .fx-bar-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; gap: 10px; }
+            .fx-bar-label { font-size: 13px; font-weight: 500; color: var(--text); }
+            .fx-bar-val { font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+            flux-tabs { margin-bottom: 12px; }
+            flux-tabs > flux-tab {
+              display: inline-flex; align-items: center; justify-content: center;
+              min-height: 40px; padding: 8px 14px; border-radius: 999px;
+              font-size: 13px; font-weight: 600; color: var(--muted);
+              background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border);
+              margin: 0 6px 8px 0; cursor: pointer;
+              transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+            }
+            flux-tab[data-state="active"] {
+              background: rgba(var(--accent-rgb), 0.22);
+              border-color: rgba(var(--accent-rgb), 0.55);
+              color: var(--text);
+              box-shadow: var(--specular);
+            }
+            flux-panel[data-state="open"] { animation: fluxFadeUp 0.22s ease both; }
+            flux-accordion-item {
+              background: var(--card); border: 1px solid var(--border);
+              border-radius: 18px; margin-bottom: 10px; overflow: hidden;
+              box-shadow: var(--specular);
+            }
+            .fx-acc-trigger {
+              width: 100%; min-height: 48px; padding: 12px 16px; border: none; border-radius: 0;
+              background: transparent; box-shadow: none; display: flex; align-items: center;
+              justify-content: space-between; gap: 12px; text-align: left;
+            }
+            .fx-acc-title { font-size: 15px; font-weight: 600; color: var(--text); }
+            .fx-acc-right { display: inline-flex; align-items: center; gap: 8px; }
+            .fx-acc-meta { font-size: 13px; font-weight: 600; color: var(--accent); }
+            .fx-acc-chev { color: var(--muted); transition: transform 0.2s ease; display: inline-block; }
+            flux-accordion-item[data-state="open"] .fx-acc-chev { transform: rotate(180deg); }
+            .fx-acc-body { padding: 0 16px 16px 16px; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+            flux-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+            flux-chip {
+              display: inline-flex; align-items: center; justify-content: center;
+              min-height: 40px; padding: 8px 14px; border-radius: 999px;
+              font-size: 13px; font-weight: 500; color: var(--muted);
+              background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border);
+              cursor: pointer; transition: all 0.16s ease;
+            }
+            flux-chip[data-selected="true"] {
+              background: rgba(var(--accent-rgb), 0.22);
+              border-color: rgba(var(--accent-rgb), 0.56);
+              color: var(--accent); font-weight: 600;
+            }
+            .fx-stepper-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+            .fx-stepper-label { font-size: 14px; font-weight: 500; color: var(--text); }
+            .fx-stepper-pill {
+              display: inline-flex; align-items: center; gap: 6px; padding: 3px;
+              border-radius: 999px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border);
+            }
+            .fx-step-btn {
+              min-width: 40px; min-height: 40px; padding: 0; border-radius: 999px;
+              font-size: 18px; line-height: 1; display: grid; place-items: center;
+            }
+            .fx-step-btn:disabled { opacity: 0.35; }
+            .fx-step-val { min-width: 36px; text-align: center; font-size: 15px; font-weight: 700; color: var(--text); }
+            .fx-slider-wrap { padding: 4px 0; }
+            .fx-slider-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 4px; }
+            .fx-slider-label { font-size: 14px; font-weight: 500; color: var(--text); }
+            .fx-slider-readout { font-size: 14px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+            .fx-switch-row {
+              width: 100%; min-height: 48px; padding: 6px 0; border: none; border-radius: 0;
+              background: transparent; box-shadow: none; display: flex; align-items: center;
+              justify-content: space-between; gap: 14px; text-align: left;
+            }
+            .fx-switch-copy { display: flex; flex-direction: column; gap: 2px; }
+            .fx-switch-label { font-size: 15px; font-weight: 500; color: var(--text); }
+            .fx-switch-hint { font-size: 12px; font-weight: 400; color: var(--muted); }
+            .fx-switch-track {
+              width: 50px; height: 30px; border-radius: 999px; flex-shrink: 0;
+              background: rgba(255, 255, 255, 0.14); border: 1px solid var(--border);
+              position: relative; transition: background 0.2s ease, border-color 0.2s ease;
+            }
+            .fx-switch-thumb {
+              position: absolute; top: 2px; left: 2px; width: 24px; height: 24px;
+              border-radius: 50%; background: #F6F7FB;
+              box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+              transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+            }
+            .fx-switch-row[data-state="checked"] .fx-switch-track {
+              background: var(--accent); border-color: transparent;
+            }
+            .fx-switch-row[data-state="checked"] .fx-switch-thumb {
+              transform: translateX(20px); background: #0B0D14;
+            }
             #__flux_err {
               display: none;
               margin-top: 12px;
@@ -487,6 +759,7 @@ internal fun buildLivingCardDocument(
               });
             })();
           </script>
+          <script>$fluxUiKitJs</script>
         </head>
         <body>
         ${sanitizedBody.ifBlank { "<div class=\"card\"><h3>Ready to sculpt</h3><p>Ask Flux below to fill this Living Card with controls, charts, or items.</p></div>" }}
